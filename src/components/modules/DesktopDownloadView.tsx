@@ -95,9 +95,12 @@ export function DesktopDownloadView() {
         const res = await fetch(url);
         const data = (await res.json()) as ReleaseStatusResponse;
         setReleaseStatus(data);
+        if (!repoToCheck && data.repoChecked) {
+          setRepoSlug(data.repoChecked);
+        }
         if (repoToCheck && res.ok) {
           try {
-            localStorage.setItem('oryvia_github_repo', repoToCheck);
+            localStorage.setItem('oryvia_github_repo', data.repoChecked || repoToCheck);
           } catch {
             // ignore storage errors
           }
@@ -241,9 +244,11 @@ export function DesktopDownloadView() {
                 : 'Verify Published GitHub Release (.exe)'}
             </div>
             <p className="text-[#535C73] dark:text-[#A5AEC1]">
-              {lang === 'ar'
-                ? 'يتم تفعيل زر التحميل تلقائياً فقط عند توفر ملف .exe حقيقي من بناء GitHub Actions أو مجلد release/ المحلي.'
-                : 'The download button activates automatically only when an actual .exe asset is detected from GitHub Releases or release/.'}
+              {releaseStatus?.repoChecked
+                ? `${releaseStatus.repoChecked} · ${releaseStatus.message || (lang === 'ar' ? 'تم العثور على ملف التثبيت.' : 'Installer verified.')}`
+                : lang === 'ar'
+                  ? 'يتم تفعيل زر التحميل تلقائياً فقط عند توفر ملف .exe حقيقي من بناء GitHub Actions أو مجلد release/ المحلي.'
+                  : 'The download button activates automatically only when an actual .exe asset is detected from GitHub Releases or release/.'}
             </p>
           </div>
 
@@ -258,9 +263,9 @@ export function DesktopDownloadView() {
               type="text"
               value={repoSlug}
               onChange={(e) => setRepoSlug(e.target.value)}
-              placeholder="owner/oryvia-desktop"
+              placeholder="owner/repo or https://github.com/owner/repo"
               dir="ltr"
-              className="px-3.5 py-2 rounded-xl bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 text-xs font-mono-tabular outline-none w-52 focus:border-[#D6B66D]/60"
+              className="px-3.5 py-2 rounded-xl bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 text-xs font-mono-tabular outline-none w-64 focus:border-[#D6B66D]/60"
             />
             <button
               type="submit"
@@ -274,7 +279,11 @@ export function DesktopDownloadView() {
         </div>
 
         {releaseStatus?.error && (
-          <div className="text-xs text-red-400">{releaseStatus.error}</div>
+          <div className="text-xs text-amber-400">
+            {lang === 'ar'
+              ? 'أدخل اسم المستودع بصيغة owner/repo (مثال: youssif/oryvia-desktop) أو رابطه على GitHub.'
+              : releaseStatus.error}
+          </div>
         )}
       </section>
 

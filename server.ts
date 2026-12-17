@@ -171,25 +171,57 @@ async function startServer() {
       // Fall through to GitHub Release lookup if configured
     }
 
-    // 2. Check optional GitHub Release repository (strictly validated owner/repo format, fixed host)
-    const rawRepo =
-      (typeof req.query.repo === 'string' ? req.query.repo.trim() : '') ||
-      (process.env.ORYVIA_GITHUB_REPO || '').trim();
-
-    if (rawRepo) {
-      if (!/^[a-zA-Z0-9_.-]{1,64}\/[a-zA-Z0-9_.-]{1,100}$/.test(rawRepo)) {
-        res.status(400).json({
-          available: false,
-          version: appVersion,
-          expectedArtifact,
-          supportedOs,
-          error: 'Repository must match owner/repo format.',
-        });
-        return;
+    const normalizeGitHubRepo = (rawInput: string): string | null => {
+      let cleaned = rawInput.replace(/^['"]|['"]$/g, '').trim();
+      if (!cleaned) return null;
+      if (cleaned.startsWith('http://') || cleaned.startsWith('https://')) {
+        try {
+          const parsed = new URL(cleaned);
+          const host = parsed.hostname.toLowerCase();
+          if (host !== 'github.com' && host !== 'www.github.com') {
+            return null;
+          }
+          const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '').split('/');
+          if (parts.length < 2) return null;
+          cleaned = `${parts[0]}/${parts[1]}`;
+        } catch {
+          return null;
+        }
+      } else if (cleaned.toLowerCase().startsWith('github.com/')) {
+        const parts = cleaned
+          .slice('github.com/'.length)
+          .replace(/^\/+|\/+$/g, '')
+          .replace(/\.git$/i, '')
+          .split('/');
+        if (parts.length < 2) return null;
+        cleaned = `${parts[0]}/${parts[1]}`;
+      } else {
+        cleaned = cleaned.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
       }
+      return /^[a-zA-Z0-9_.-]{1,64}\/[a-zA-Z0-9_.-]{1,100}$/.test(cleaned) ? cleaned : null;
+    };
+
+    // 2. Check optional GitHub Release repository
+    const queryRepoRaw = typeof req.query.repo === 'string' ? req.query.repo.trim() : '';
+    const envRepoRaw = (process.env.ORYVIA_GITHUB_REPO || '').trim();
+
+    if (queryRepoRaw && !normalizeGitHubRepo(queryRepoRaw)) {
+      res.status(400).json({
+        available: false,
+        version: appVersion,
+        expectedArtifact,
+        supportedOs,
+        error: 'Repository must be formatted as owner/repo or https://github.com/owner/repo.',
+      });
+      return;
+    }
+
+    const cleaned = normalizeGitHubRepo(queryRepoRaw) || normalizeGitHubRepo(envRepoRaw);
+
+    if (cleaned) {
 
       try {
-        const ghUrl = `https://api.github.com/repos/${rawRepo}/releases/latest`;
+        const ghUrl = `https://api.github.com/repos/${cleaned}/releases/latest`;
         const upstream = await fetch(ghUrl, {
           headers: {
             Accept: 'application/vnd.github+json',
@@ -226,13 +258,40 @@ async function startServer() {
               releaseUrl: release.html_url || null,
               publishedAt: release.published_at || null,
               releaseNotes: release.body || null,
-              repoChecked: rawRepo,
+              repoChecked: cleaned,
               supportedOs,
               source: 'github-release',
             });
             return;
           }
+
+          res.json({
+            available: false,
+            version: release.tag_name?.replace(/^v/i, '') || appVersion,
+            expectedArtifact,
+            supportedOs,
+            repoChecked: cleaned,
+            releaseUrl: release.html_url || `https://github.com/${cleaned}/releases`,
+            source: 'github-release',
+            message: 'Latest GitHub Release found, but it does not contain a Windows .exe installer asset yet.',
+          });
+          return;
         }
+
+        res.json({
+          available: false,
+          version: appVersion,
+          expectedArtifact,
+          supportedOs,
+          repoChecked: cleaned,
+          releaseUrl: `https://github.com/${cleaned}/releases`,
+          source: 'github-release',
+          message:
+            upstream.status === 404
+              ? `No published GitHub Release found yet on ${cleaned}. Push a v1.0.0 tag or run the Windows GitHub Actions workflow.`
+              : `GitHub Releases check returned HTTP ${upstream.status} for ${cleaned}.`,
+        });
+        return;
       } catch {
         // Return honest unavailable state if GitHub lookup fails or is offline
       }
@@ -243,7 +302,7 @@ async function startServer() {
       version: appVersion,
       expectedArtifact,
       supportedOs,
-      repoChecked: rawRepo || null,
+      repoChecked: null,
       source: 'none',
       message: 'No compiled Windows installer (.exe) has been published yet.',
     });

@@ -25,9 +25,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Electron & Electron Builder tooling
-        run: npm install --no-save electron electron-builder
-
       - name: Build ORYVIA web bundle
         run: npm run build
 
