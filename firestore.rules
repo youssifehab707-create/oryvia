@@ -1,0 +1,282 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid == userId && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.photoUrl is string && data.photoUrl.size() <= 512
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data) {
+      return data.keys().hasAll([
+          'ownerId', 'language', 'themeMode', 'accentColor', 'assistantName',
+          'hijriOffset', 'prayerCity', 'prayerMethod', 'companionEnabled',
+          'focusMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'language', 'themeMode', 'accentColor', 'assistantName',
+          'hijriOffset', 'prayerCity', 'prayerMethod', 'companionEnabled',
+          'focusMode', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.language in ['ar', 'en']
+        && data.themeMode in ['dark', 'light']
+        && data.accentColor is string && data.accentColor.size() == 7 && data.accentColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 40
+        && data.hijriOffset is int && data.hijriOffset >= -3 && data.hijriOffset <= 3
+        && data.prayerCity is string && data.prayerCity.size() >= 1 && data.prayerCity.size() <= 80
+        && data.prayerMethod in ['MWL', 'UmmAlQura', 'Egyptian', 'ISNA', 'Karachi']
+        && data.companionEnabled is bool
+        && data.focusMode in ['default', 'work', 'study', 'gaming', 'relaxation', 'custom']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNoteItem(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'content', 'category', 'tags', 'pinned', 'archived', 'isSticky', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'content', 'category', 'tags', 'pinned', 'archived', 'isSticky', 'color', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.content is string && data.content.size() <= 20000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
+        && data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 32))
+        && data.pinned is bool
+        && data.archived is bool
+        && data.isSticky is bool
+        && data.color is string && data.color.size() <= 16
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectItem(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'description', 'category', 'priority', 'status', 'deadline', 'progress', 'archived', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'description', 'category', 'priority', 'status', 'deadline', 'progress', 'archived', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.description is string && data.description.size() <= 2000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.status in ['planning', 'active', 'review', 'completed']
+        && data.deadline is string && data.deadline.size() <= 32
+        && data.progress is int && data.progress >= 0 && data.progress <= 100
+        && data.archived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTaskItem(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'title', 'status', 'priority', 'dueDate', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'title', 'status', 'priority', 'dueDate', 'completed', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.projectId is string && data.projectId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.status in ['todo', 'in_progress', 'done']
+        && data.priority in ['low', 'medium', 'high']
+        && data.dueDate is string && data.dueDate.size() <= 32
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarEvent(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'dateIso', 'kind', 'notes', 'reminderMinutes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'dateIso', 'kind', 'notes', 'reminderMinutes', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.dateIso is string && data.dateIso.size() >= 10 && data.dateIso.size() <= 32
+        && data.kind in ['event', 'birthday', 'reminder', 'countdown']
+        && data.notes is string && data.notes.size() <= 1000
+        && data.reminderMinutes is int && data.reminderMinutes >= 0 && data.reminderMinutes <= 43200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGameEntry(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'category', 'launchPath', 'description', 'favorite', 'lastPlayedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'category', 'launchPath', 'description', 'favorite', 'lastPlayedAt', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
+        && data.launchPath is string && data.launchPath.size() <= 512
+        && data.description is string && data.description.size() <= 1000
+        && data.favorite is bool
+        && data.lastPlayedAt is string && data.lastPlayedAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /settings/{settingId} {
+        allow get: if isValidId(userId) && settingId == 'preferences' && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && settingId == 'preferences' && isOwner(userId)
+          && isValidUserPreferences(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && settingId == 'preferences' && isOwner(userId)
+          && isValidUserPreferences(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'language', 'themeMode', 'accentColor', 'assistantName',
+            'hijriOffset', 'prayerCity', 'prayerMethod', 'companionEnabled',
+            'focusMode', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && settingId == 'preferences' && isOwner(userId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidNoteItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidNoteItem(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'content', 'category', 'tags', 'pinned', 'archived', 'isSticky', 'color', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      }
+
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(projectId) && isOwner(userId)
+          && isValidProjectItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(projectId) && isOwner(userId)
+          && isValidProjectItem(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'priority', 'status', 'deadline', 'progress', 'archived', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(taskId) && isOwner(userId)
+          && isValidTaskItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            incoming().projectId == ''
+            || (
+              isValidId(incoming().projectId)
+              && exists(/databases/$(database)/documents/users/$(userId)/projects/$(incoming().projectId))
+            )
+          );
+        allow update: if isValidId(userId) && isValidId(taskId) && isOwner(userId)
+          && isValidTaskItem(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'projectId', 'title', 'status', 'priority', 'dueDate', 'completed', 'updatedAt'
+          ])
+          && (
+            incoming().projectId == ''
+            || (
+              isValidId(incoming().projectId)
+              && exists(/databases/$(database)/documents/users/$(userId)/projects/$(incoming().projectId))
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+      }
+
+      match /events/{eventId} {
+        allow get: if isValidId(userId) && isValidId(eventId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(eventId) && isOwner(userId)
+          && isValidCalendarEvent(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(eventId) && isOwner(userId)
+          && isValidCalendarEvent(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'dateIso', 'kind', 'notes', 'reminderMinutes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(eventId) && isOwner(userId);
+      }
+
+      match /games/{gameId} {
+        allow get: if isValidId(userId) && isValidId(gameId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(gameId) && isOwner(userId)
+          && isValidGameEntry(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(gameId) && isOwner(userId)
+          && isValidGameEntry(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'launchPath', 'description', 'favorite', 'lastPlayedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(gameId) && isOwner(userId);
+      }
+    }
+  }
+}

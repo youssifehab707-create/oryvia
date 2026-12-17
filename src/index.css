@@ -1,0 +1,86 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --oryvia-bg: #F4F5F8;
+  --oryvia-bg-secondary: #EAECEF;
+  --oryvia-card: #FFFFFF;
+  --oryvia-accent: #B8913A;
+  --oryvia-purple: #6D5FA3;
+  --oryvia-text: #101524;
+  --oryvia-text-secondary: #535C73;
+  --oryvia-border: rgba(16, 21, 36, 0.1);
+  --oryvia-glass-opacity: 0.88;
+  --oryvia-font-scale: 1;
+}
+
+.dark {
+  --oryvia-bg: #0B1020;
+  --oryvia-bg-secondary: #121A2D;
+  --oryvia-card: #18243A;
+  --oryvia-accent: #D6B66D;
+  --oryvia-purple: #8172B5;
+  --oryvia-text: #F4F4F7;
+  --oryvia-text-secondary: #A5AEC1;
+  --oryvia-border: rgba(244, 244, 247, 0.08);
+  --oryvia-glass-opacity: 0.78;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  font-family: 'Cairo', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-size: calc(15px * var(--oryvia-font-scale));
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.oryvia-surface {
+  background-color: var(--oryvia-card);
+  border: 1px solid var(--oryvia-border);
+  color: var(--oryvia-text);
+}
+
+.oryvia-glass {
+  background-color: color-mix(in srgb, var(--oryvia-bg-secondary) calc(var(--oryvia-glass-opacity) * 100%), transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--oryvia-border);
+}
+
+/* Custom refined scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(165, 174, 193, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(214, 182, 109, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

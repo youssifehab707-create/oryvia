@@ -1,0 +1,65 @@
+name: Build ORYVIA Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Electron & Electron Builder tooling
+        run: npm install --no-save electron electron-builder
+
+      - name: Build ORYVIA web bundle
+        run: npm run build
+
+      - name: Compile Electron Windows main & preload
+        run: npm run electron:compile
+
+      - name: Package Windows NSIS Installer (Setup.exe)
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Verify generated Setup.exe artifact
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path release -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No .exe installer was generated in release/" }
+          Write-Host "Verified Windows installer:" $exe.FullName "Size:" $exe.Length
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORYVIA-Windows-Setup
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+          generate_release_notes: true

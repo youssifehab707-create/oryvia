@@ -1,0 +1,6 @@
+{
+  "name": "ORYVIA",
+  "description": "ORYVIA — Your World. Your Life. Your Space. All-in-one personal desktop environment for customization, music, calendar, notes, projects, AI assistance, and system utilities.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
